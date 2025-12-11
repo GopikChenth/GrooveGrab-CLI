@@ -58,3 +58,7 @@ logs/
 # Documentation (internal planning)
 APP_CONVERSION_GUIDE.md
 RELEASE.md
+
+# Ignore all markdown files except README.md
+*.md
+!README.md
