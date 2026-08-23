@@ -4,7 +4,6 @@ Config Subcommand Handler (`groovegrab config` & `groovegrab setup`)
 
 from typing import Optional
 import typer
-import questionary
 from rich.console import Console
 from rich.table import Table
 
@@ -17,6 +16,8 @@ app = typer.Typer(help="Manage user configuration settings")
 
 
 def run_interactive_wizard(cfg: GrooveGrabConfig) -> GrooveGrabConfig:
+    import questionary  # Lazy: prompt_toolkit costs ~100ms at CLI startup
+
     console.print("\n[bold cyan]GrooveGrab Interactive Setup Wizard[/bold cyan]\n")
 
     # 1. Download Directory
@@ -172,3 +173,12 @@ def config_command(
 
         console.print(table)
         print_info("Run [bold cyan]groovegrab setup[/bold cyan] to change settings interactively.\n")
+
+
+def setup_command():
+    """Run interactive auto-selection setup wizard."""
+    config_mgr = ConfigManager()
+    cfg = config_mgr.get()
+    cfg = run_interactive_wizard(cfg)
+    config_mgr.save_config(cfg)
+    print_success("Saved new configuration!")

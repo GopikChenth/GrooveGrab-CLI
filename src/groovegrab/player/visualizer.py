@@ -32,6 +32,8 @@ VISUALIZER_MODES = [
     VisualizerMode.PARTICLES,
 ]
 
+FFT_WINDOW_SIZE = 2048
+
 
 def next_visualizer_mode(current: VisualizerMode) -> VisualizerMode:
     idx = VISUALIZER_MODES.index(current) if current in VISUALIZER_MODES else 0
@@ -45,11 +47,13 @@ class SpectrumDataEngine:
         self.num_bars = num_bars
         self.heights = np.zeros(num_bars, dtype=np.float32)
         self.peak_heights = np.zeros(num_bars, dtype=np.float32)
-        
+
         self.pcm_data: Optional[np.ndarray] = None
         self.sample_rate: int = 22050
         self.audio_loaded: bool = False
         self.timing_chain = TimingChain()
+        self._band_bins_cache = {}
+        self._window_cache = {}
 
     @property
     def leading_silence_sec(self) -> float:
@@ -102,58 +106,78 @@ class SpectrumDataEngine:
         else:
             raw_spectrum = self._compute_procedural_spectrum(current_time_sec, num_bars)
 
-        # Apply CAVA IIR Exponential Smoothing for fluid motion
-        smoothing_factor = 0.75
-        for i in range(num_bars):
-            target = raw_spectrum[i]
-            if target > self.heights[i]:
-                self.heights[i] = self.heights[i] * 0.40 + target * 0.60
-            else:
-                self.heights[i] = self.heights[i] * smoothing_factor + target * (1.0 - smoothing_factor)
+        # Apply CAVA IIR Exponential Smoothing for fluid motion (vectorized; identical math per bar)
+        attack = self.heights * 0.40 + raw_spectrum * 0.60
+        decay = self.heights * 0.75 + raw_spectrum * 0.25
+        self.heights = np.where(raw_spectrum > self.heights, attack, decay)
 
         return np.clip(self.heights, 0.0, 1.0)
+
+    def _get_band_bins(self, num_bars: int):
+        """Log-spaced FFT band bin edges, cached per (num_bars, sample_rate)."""
+        key = (num_bars, self.sample_rate)
+        cached = self._band_bins_cache.get(key)
+        if cached is not None:
+            return cached
+
+        fft_len = FFT_WINDOW_SIZE // 2 + 1
+
+        min_freq = 40.0
+        max_freq = min(10000.0, self.sample_rate / 2.0)
+        log_min = math.log10(min_freq)
+        log_max = math.log10(max_freq)
+
+        bin_starts = np.empty(num_bars, dtype=np.int64)
+        bin_ends = np.empty(num_bars, dtype=np.int64)
+        for i in range(num_bars):
+            f_start = 10 ** (log_min + (log_max - log_min) * (i / num_bars))
+            f_end = 10 ** (log_min + (log_max - log_min) * ((i + 1) / num_bars))
+
+            bin_start = max(0, min(fft_len - 1, int(f_start * FFT_WINDOW_SIZE / self.sample_rate)))
+            bin_end = max(bin_start + 1, min(fft_len, int(f_end * FFT_WINDOW_SIZE / self.sample_rate)))
+            bin_starts[i] = bin_start
+            bin_ends[i] = bin_end
+
+        boosts = 0.65 + (np.arange(num_bars) / max(1, num_bars)) * 0.35
+        result = (bin_starts, bin_ends, boosts)
+        self._band_bins_cache[key] = result
+        return result
 
     def _compute_real_fft(self, current_time: float, num_bars: int) -> np.ndarray:
         if self.pcm_data is None:
             return np.zeros(num_bars, dtype=np.float32)
 
         center_idx = int(current_time * self.sample_rate)
-        window_size = 2048
-        half = window_size // 2
+        half = FFT_WINDOW_SIZE // 2
 
         start = max(0, center_idx - half)
         end = min(len(self.pcm_data), center_idx + half)
 
         chunk = self.pcm_data[start:end]
-        if len(chunk) < window_size:
-            chunk = np.pad(chunk, (0, window_size - len(chunk)))
+        if len(chunk) < FFT_WINDOW_SIZE:
+            chunk = np.pad(chunk, (0, FFT_WINDOW_SIZE - len(chunk)))
 
         rms_energy = np.sqrt(np.mean(chunk ** 2))
         if rms_energy < 0.005:
             return np.zeros(num_bars, dtype=np.float32)
 
-        windowed = chunk * np.hanning(len(chunk))
+        hanning = self._window_cache.get(len(chunk))
+        if hanning is None or len(hanning) != len(chunk):
+            hanning = np.hanning(len(chunk))
+            if len(self._window_cache) > 4:
+                self._window_cache.clear()
+            self._window_cache[len(chunk)] = hanning
+
+        windowed = chunk * hanning
         fft_vals = np.abs(np.fft.rfft(windowed))
 
-        bands = np.zeros(num_bars, dtype=np.float32)
-        fft_len = len(fft_vals)
-        
-        min_freq = 40.0
-        max_freq = min(10000.0, self.sample_rate / 2.0)
-        log_min = math.log10(min_freq)
-        log_max = math.log10(max_freq)
+        bin_starts, bin_ends, boosts = self._get_band_bins(num_bars)
 
+        bands = np.zeros(num_bars, dtype=np.float32)
         for i in range(num_bars):
-            f_start = 10 ** (log_min + (log_max - log_min) * (i / num_bars))
-            f_end = 10 ** (log_min + (log_max - log_min) * ((i + 1) / num_bars))
-            
-            bin_start = max(0, min(fft_len - 1, int(f_start * window_size / self.sample_rate)))
-            bin_end = max(bin_start + 1, min(fft_len, int(f_end * window_size / self.sample_rate)))
-            
-            val = float(np.mean(fft_vals[bin_start:bin_end])) if bin_end > bin_start else 0.0
-            
-            boost = 0.65 + (i / max(1, num_bars)) * 0.35
-            norm_val = math.log1p(val * 1.6) * 0.09 * boost
+            val = float(np.mean(fft_vals[bin_starts[i]:bin_ends[i]])) if bin_ends[i] > bin_starts[i] else 0.0
+
+            norm_val = math.log1p(val * 1.6) * 0.09 * float(boosts[i])
             bands[i] = min(0.70, max(0.0, norm_val))
 
         return bands
@@ -234,28 +258,33 @@ class AudioSpectrumVisualizer:
     ) -> str:
         num_bars = len(heights)
         grid_lines = []
+        subblocks = [c * bar_width for c in self.BAR_SUBBLOCKS]
+        full_cell = "█" * bar_width
+        empty_cell = " " * bar_width
 
         for row in range(height - 1, -1, -1):
             row_color = theme.get_row_color(row, height)
-            row_chars = []
+            pre = f"[{row_color}]"
+            suf = f"[/{row_color}]"
+            upper = row + 1
 
+            row_chars = []
+            append = row_chars.append
             for i in range(num_bars):
                 val = heights[i] * height
-
-                bar_char = " "
-                if val >= row + 1:
-                    bar_char = "█"
+                if val >= upper:
+                    append(pre + full_cell + suf)
                 elif val > row:
-                    fraction = val - row
-                    sub_idx = int(fraction * 8)
-                    sub_idx = max(0, min(8, sub_idx))
-                    bar_char = self.BAR_SUBBLOCKS[sub_idx]
+                    sub_idx = int((val - row) * 8)
+                    if sub_idx > 8:
+                        sub_idx = 8
+                    elif sub_idx < 0:
+                        sub_idx = 0
+                    append(pre + subblocks[sub_idx] + suf)
+                else:
+                    append(pre + empty_cell + suf)
 
-                cell = bar_char * bar_width
-                row_chars.append(f"[{row_color}]{cell}[/{row_color}]")
-
-            line_str = " ".join(row_chars)
-            grid_lines.append(f"  {line_str}")
+            grid_lines.append(f"  {' '.join(row_chars)}")
 
         return "\n".join(grid_lines)
 
@@ -284,25 +313,33 @@ class AudioSpectrumVisualizer:
 
         for row in range(height - 1, -1, -1):
             row_color = theme.get_row_color(row, height)
-            row_chars = []
+            pre = f"[{row_color}]"
+            suf = f"[/{row_color}]"
+            map0 = self.BRAILLE_MAP[0]
+            map1 = self.BRAILLE_MAP[1]
 
+            row_chars = []
+            append = row_chars.append
             for i in range(0, num_bars - 1, 2):
                 val1 = heights[i] * height
                 val2 = heights[i + 1] * height
 
-                sub1 = max(0, min(7, int((val1 - row) * 7))) if val1 > row else 0
-                sub2 = max(0, min(7, int((val2 - row) * 7))) if val2 > row else 0
+                sub1 = min(7, int((val1 - row) * 7)) if val1 > row else 0
+                if sub1 < 0:
+                    sub1 = 0
+                sub2 = min(7, int((val2 - row) * 7)) if val2 > row else 0
+                if sub2 < 0:
+                    sub2 = 0
 
-                b_char = self.BRAILLE_MAP[0][sub1] if sub1 > 0 else " "
+                b_char = map0[sub1] if sub1 > 0 else " "
                 if sub2 > 0 and sub1 > 0:
                     b_char = "⣿"
                 elif sub2 > 0:
-                    b_char = self.BRAILLE_MAP[1][sub2]
+                    b_char = map1[sub2]
 
-                row_chars.append(f"[{row_color}]{b_char}[/{row_color}]")
+                append(pre + b_char + suf)
 
-            line_str = " ".join(row_chars)
-            grid_lines.append(f"  {line_str}")
+            grid_lines.append(f"  {' '.join(row_chars)}")
 
         return "\n".join(grid_lines)
 
@@ -317,20 +354,17 @@ class AudioSpectrumVisualizer:
         grid_lines = []
         mid_row = height // 2
 
+        # Sine depends only on the column; compute once per frame instead of per row
+        col_rows = [
+            int(mid_row + (math.sin(col / float(width) * 12.0 + t * 10.0) * (height / 2.5) if is_playing else 0))
+            for col in range(width)
+        ]
+
         for row in range(height - 1, -1, -1):
             row_color = theme.get_row_color(row, height)
-            line_chars = []
+            marked = f"[{row_color}]━[/{row_color}]"
 
-            for col in range(width):
-                x = col / float(width)
-                wave_y = mid_row + (math.sin(x * 12.0 + t * 10.0) * (height / 2.5) if is_playing else 0)
-                
-                if int(wave_y) == row:
-                    line_chars.append(f"[{row_color}]━[/{row_color}]")
-                else:
-                    line_chars.append(" ")
-
-            grid_lines.append("".join(line_chars))
+            grid_lines.append("".join(marked if cr == row else " " for cr in col_rows))
 
         return "\n".join(grid_lines)
 

@@ -9,7 +9,6 @@ import re
 import time
 from pathlib import Path
 from typing import Callable, Optional
-import yt_dlp
 
 from groovegrab.core.models import TrackInfo, DownloadOptions
 from groovegrab.core.exceptions import ExtractionError
@@ -46,6 +45,8 @@ class YtDlpEngine:
         options: DownloadOptions,
         progress_hook: Optional[Callable[[dict], None]] = None
     ) -> Path:
+        import yt_dlp  # Lazy: ~180ms, only needed when actually downloading
+
         target_dir = Path(options.output_dir)
         target_dir.mkdir(parents=True, exist_ok=True)
 

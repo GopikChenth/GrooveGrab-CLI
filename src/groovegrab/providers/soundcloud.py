@@ -4,7 +4,6 @@ SoundCloud Provider Plugin
 
 import re
 from typing import List, Union
-import yt_dlp
 
 from groovegrab.providers.base import BaseProvider
 from groovegrab.core.models import TrackInfo, PlaylistInfo, MediaType
@@ -22,6 +21,8 @@ class SoundCloudProvider(BaseProvider):
         return bool(SOUNDCLOUD_URL_REGEX.match(query_or_url))
 
     def resolve(self, query_or_url: str) -> Union[TrackInfo, PlaylistInfo]:
+        import yt_dlp  # Lazy: ~180ms, only needed when actually resolving
+
         ydl_opts = {
             'extract_flat': 'in_playlist',
             'skip_download': True,
@@ -52,6 +53,8 @@ class SoundCloudProvider(BaseProvider):
         return self._parse_track(info)
 
     def search(self, query: str, limit: int = 10) -> List[TrackInfo]:
+        import yt_dlp
+
         search_query = f"scsearch{limit}:{query}"
         ydl_opts = {'extract_flat': True, 'skip_download': True, 'quiet': True}
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

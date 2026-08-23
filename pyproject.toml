@@ -48,8 +48,11 @@ dev = [
 groovegrab = "groovegrab.main:app"
 
 [tool.setuptools]
-packages = ["groovegrab"]
 package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["groovegrab*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

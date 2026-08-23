@@ -5,7 +5,6 @@ Smart studio audio matching to avoid music video dialogue skits & ensure exact S
 
 import re
 from typing import List, Union
-import yt_dlp
 
 from groovegrab.providers.base import BaseProvider
 from groovegrab.core.models import TrackInfo, PlaylistInfo, MediaType
@@ -27,6 +26,8 @@ class YouTubeProvider(BaseProvider):
         return False
 
     def resolve(self, query_or_url: str) -> Union[TrackInfo, PlaylistInfo]:
+        import yt_dlp  # Lazy: ~180ms, only needed when actually resolving
+
         is_url = query_or_url.startswith("http")
         target = query_or_url if is_url else f"ytsearch5:{query_or_url} Audio"
 
@@ -102,6 +103,8 @@ class YouTubeProvider(BaseProvider):
         return scored[0][1]
 
     def search(self, query: str, limit: int = 10) -> List[TrackInfo]:
+        import yt_dlp
+
         search_query = f"ytsearch{limit}:{query}"
         ydl_opts = {
             'extract_flat': True,
