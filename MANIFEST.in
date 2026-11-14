@@ -1,4 +1,4 @@
 include README.md
 include LICENSE
-include ascii-art.txt
 recursive-include grovegrab *.py
+include grovegrab/ascii-art.txt

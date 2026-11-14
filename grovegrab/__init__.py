@@ -4,5 +4,5 @@ A command-line tool for downloading Spotify tracks, playlists, albums, and artis
 """
 
 __version__ = "1.0.6"
-__author__ = "Your Name"
+__author__ = "Pixel Foundry"
 __license__ = "MIT"
