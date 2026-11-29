@@ -2,21 +2,41 @@
 Terminal UI components using Rich
 """
 import time
-from typing import Optional
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import BarColumn, Progress, TaskProgressColumn, TextColumn
 from rich.prompt import Prompt
 from rich.table import Table
 
+from .states import TaskStatus, TrackStatus, is_retryable, task_status, track_status
+
+# Live progress shows at most this many in-progress tracks at once; finished
+# tracks are printed as lines above it, so big playlists don't flood the screen.
+MAX_ACTIVE_ROWS = 6
+TITLE_WIDTH = 50
+
 TRACK_STATUS_COLORS = {
-    "completed": "green",
-    "failed": "red",
-    "downloading": "yellow",
-    "searching": "cyan",
-    "queued": "dim",
+    TrackStatus.COMPLETED: "green",
+    TrackStatus.FAILED: "red",
+    TrackStatus.DOWNLOADING: "yellow",
+    TrackStatus.SEARCHING: "cyan",
+    TrackStatus.QUEUED: "dim",
 }
+
+TASK_STATUS_LABELS = {
+    TaskStatus.QUEUED: "..",
+    TaskStatus.RUNNING: ">",
+    TaskStatus.COMPLETED: "OK",
+    TaskStatus.FAILED: "ERR",
+    TaskStatus.CANCELLED: "STOP",
+}
+
+
+def _is_finished(task: dict) -> bool:
+    status = task_status(task.get("status"))
+    return bool(status) and status.is_terminal
 
 
 class UIManager:
@@ -83,14 +103,25 @@ class UIManager:
 
         table.add_row("Client ID", f"{client_id[:8]}..." if client_id else "[red]Not set[/red]")
         table.add_row("Client Secret", "***" if client_secret else "[red]Not set[/red]")
-        table.add_row("Download Path", self.config.get("default_download_path", ""))
-        table.add_row("Audio Format", self.config.get("audio_format", ""))
-        table.add_row("Audio Quality", self.config.get("audio_quality", ""))
-        table.add_row("Config File", str(self.config.config_file))
+        table.add_row("Download Path", escape(self.config.get("default_download_path", "")))
+        table.add_row("Audio Format", escape(self.config.get("audio_format", "")))
+        table.add_row("Audio Quality", escape(self.config.get("audio_quality", "")))
+        table.add_row("Config File", escape(str(self.config.config_file)))
 
         self.console.print(table)
 
-    def show_live_progress(self, task_id: str, worker_thread=None):
+    @staticmethod
+    def _overall_description(task: dict) -> str:
+        total = task.get("total_tracks", 0)
+        if total <= 0:
+            current = task.get("current_track") or "Downloading..."
+            return f"[cyan]{escape(current[:TITLE_WIDTH])}[/cyan]"
+        desc = f"Overall: {task.get('completed_tracks', 0)}/{total} tracks"
+        if task.get("failed_tracks", 0) > 0:
+            desc += f" ({task['failed_tracks']} failed)"
+        return f"[cyan]{desc}[/cyan]"
+
+    def show_live_progress(self, task_id: str, worker_thread=None, poll_interval: float = 0.3):
         with Progress(
             TextColumn("[progress.description]{task.description}"),
             BarColumn(),
@@ -98,84 +129,95 @@ class UIManager:
             console=self.console,
         ) as progress:
             main_task = progress.add_task("[cyan]Downloading...", total=100)
-            track_tasks = {}
+            rows = {}  # title -> progress row, for tracks still in progress
+            announced = None  # titles already printed as finished
 
             while True:
                 task = self.dm.get_task(task_id)
                 if not task:
+                    if worker_thread is not None and not worker_thread.is_alive():
+                        break
                     time.sleep(0.1)
                     continue
 
-                total_tracks = task.get("total_tracks", 0)
-                completed_tracks = task.get("completed_tracks", 0)
-                failed_tracks = task.get("failed_tracks", 0)
+                tracks = task.get("tracks", [])
+                if announced is None:
+                    # On a retry, tracks finished last time aren't news.
+                    announced = {t.get("title") for t in tracks if track_status(t.get("status")).is_terminal}
 
-                if total_tracks > 0:
-                    desc = f"[cyan]Overall: {completed_tracks}/{total_tracks} tracks"
-                    if failed_tracks > 0:
-                        desc += f" ({failed_tracks} failed)"
-                    desc += "[/cyan]"
-                else:
-                    desc = f"[cyan]{task.get('current_track', 'Downloading...')}[/cyan]"
+                progress.update(main_task, completed=task.get("progress", 0),
+                                description=self._overall_description(task))
 
-                progress.update(main_task, completed=task.get("progress", 0), description=desc)
+                for track in tracks:
+                    title = track.get("title") or "Unknown"
+                    state = track_status(track.get("status"))
+                    label = escape(title[:TITLE_WIDTH])
 
-                for track in task.get("tracks", []):
-                    track_title = track.get("title", "Unknown")
-                    track_status = track.get("status", "queued")
-                    track_progress = 100 if track_status == "completed" else track.get("progress", 0)
-                    color = TRACK_STATUS_COLORS.get(track_status, "dim")
+                    if state.is_terminal:
+                        if title in rows:
+                            progress.remove_task(rows.pop(title))
+                        if title not in announced:
+                            announced.add(title)
+                            mark = "[green]✓[/green]" if state == TrackStatus.COMPLETED else "[red]✗[/red]"
+                            progress.console.print(f"{mark} {escape(title)}")
+                        continue
+                    if state == TrackStatus.QUEUED:
+                        continue
 
-                    if track_title not in track_tasks:
-                        track_tasks[track_title] = progress.add_task(
-                            f"[{color}]{track_title[:50]}[/{color}]",
-                            total=100,
-                        )
+                    if title not in rows and len(rows) < MAX_ACTIVE_ROWS:
+                        rows[title] = progress.add_task(label, total=100)
+                    if title in rows:
+                        color = TRACK_STATUS_COLORS.get(state, "dim")
+                        progress.update(rows[title], completed=track.get("progress", 0),
+                                        description=f"[{color}]{label}[/{color}]")
 
-                    progress.update(
-                        track_tasks[track_title],
-                        completed=track_progress,
-                        description=f"[{color}]{track_title[:50]}[/{color}]",
-                    )
-
-                if task.get("status") in ["completed", "failed", "cancelled"]:
+                if _is_finished(task):
+                    break
+                if worker_thread is not None and not worker_thread.is_alive():
                     break
 
-                time.sleep(0.3)
+                time.sleep(poll_interval)
 
-        task = self.dm.get_task(task_id) or {}
-        status = task.get("status")
-        if status == "completed":
-            self.console.print("\n[green]OK: Download complete![/green]")
-            self.console.print(f"[dim]Location: {task.get('download_path', '')}[/dim]")
-            total = task.get("total_tracks", 0)
-            completed = task.get("completed_tracks", 0)
-            failed = task.get("failed_tracks", 0)
+        if worker_thread is not None:
+            worker_thread.join(timeout=5)
+        self.show_task_result(self.dm.get_task(task_id) or {"id": task_id})
+
+    def show_task_result(self, task: dict):
+        """Print how a finished task ended and what to do next."""
+        short_id = task.get("id", "")[:8]
+        status = task_status(task.get("status"))
+        total = task.get("total_tracks", 0)
+        completed = task.get("completed_tracks", 0)
+        failed = task.get("failed_tracks", 0)
+
+        if status == TaskStatus.COMPLETED:
+            if failed:
+                self.console.print("\n[yellow]Download finished with some failed tracks[/yellow]")
+            else:
+                self.console.print("\n[green]OK: Download complete![/green]")
+            self.console.print(f"[dim]Location: {escape(task.get('download_path', ''))}[/dim]")
             if total > 0:
                 msg = f"Downloaded: {completed}/{total} tracks"
-                if failed > 0:
+                if failed:
                     msg += f" ({failed} failed)"
                 self.console.print(f"[dim]{msg}[/dim]")
-        elif status == "failed":
+        elif status == TaskStatus.FAILED:
             self.console.print("\n[red]Error: Download failed[/red]")
-            self.console.print(f"[dim]Run 'grovegrab logs {task_id[:8]}' for details[/dim]")
-        else:
+            if task.get("error"):
+                self.console.print(f"[red]{escape(task['error'])}[/red]")
+            self.console.print(f"[dim]Run 'grovegrab logs {short_id}' for details, "
+                               "or 'grovegrab doctor' to check your setup[/dim]")
+        elif status == TaskStatus.CANCELLED:
             self.console.print("\n[yellow]Warning: Download cancelled[/yellow]")
+        else:
+            self.console.print(f"\n[yellow]Task {short_id} is still {status or 'unknown'}[/yellow]")
 
-        if worker_thread:
-            worker_thread.join(timeout=2)
-
-    def show_simple_status(self, task_id: str):
-        self.console.print("[cyan]Starting download...[/cyan]")
-        self.console.print(f"Task ID: [dim]{task_id[:8]}[/dim]")
-        time.sleep(0.5)
-        self.console.print("[green]OK:[/green] Download started")
-        self.console.print("Watch progress: [cyan]grovegrab list[/cyan]")
-        self.console.print(f"View logs: [cyan]grovegrab logs {task_id[:8]}[/cyan]")
+        if is_retryable(task):
+            self.console.print(f"[dim]Retry with 'grovegrab retry {short_id}'[/dim]")
 
     def show_tasks_table(self, tasks: list):
         if not tasks:
-            self.console.print("[yellow]No active tasks[/yellow]")
+            self.console.print("[yellow]No active tasks[/yellow] [dim](use --all to include finished ones)[/dim]")
             return
 
         table = Table(title="Download Tasks", show_header=True)
@@ -185,16 +227,9 @@ class UIManager:
         table.add_column("Current Track", style="white")
         table.add_column("Stats", style="blue")
 
-        status_emojis = {
-            "running": ">",
-            "completed": "OK",
-            "failed": "ERR",
-            "cancelled": "STOP",
-        }
-
         for task in tasks:
-            status = task.get("status", "unknown")
-            emoji = status_emojis.get(status, "?")
+            status = task.get("status") or "unknown"
+            emoji = TASK_STATUS_LABELS.get(task_status(status), "?")
             stats = f"{task.get('completed_tracks', 0)}/{task.get('total_tracks', 0)}"
             if task.get("failed_tracks", 0) > 0:
                 stats += f" ({task['failed_tracks']} failed)"
@@ -203,7 +238,7 @@ class UIManager:
                 task.get("id", "")[:8],
                 f"{emoji} {status}",
                 f"{task.get('progress', 0)}%",
-                task.get("current_track", "-")[:40],
+                escape((task.get("current_track") or task.get("error") or "-")[:40]),
                 stats,
             )
 
@@ -222,7 +257,7 @@ class UIManager:
             )
         )
         for log in logs:
-            self.console.print(log)
+            self.console.print(log, markup=False, highlight=False)
 
     def follow_logs(self, task_id: str):
         self.console.print(f"[cyan]Following logs for task {task_id[:8]}[/cyan]")
@@ -231,14 +266,17 @@ class UIManager:
         last_count = 0
         try:
             while True:
-                logs = self.dm.get_task_logs(task_id)
-                if logs and len(logs) > last_count:
+                # Re-read from disk: the download usually runs in another terminal.
+                task = self.dm.get_task(task_id, refresh=True)
+                logs = task.get("logs", []) if task else []
+                if len(logs) < last_count:
+                    last_count = 0  # Old lines were trimmed; start from the top.
+                if len(logs) > last_count:
                     for log in logs[last_count:]:
-                        self.console.print(log)
+                        self.console.print(log, markup=False, highlight=False)
                     last_count = len(logs)
 
-                task = self.dm.get_task(task_id)
-                if task and task.get("status") in ["completed", "failed", "cancelled"]:
+                if task and _is_finished(task):
                     self.console.print(f"\n[cyan]Task {task['status']}[/cyan]")
                     break
 
@@ -246,11 +284,39 @@ class UIManager:
         except KeyboardInterrupt:
             self.console.print("\n[yellow]Stopped following logs[/yellow]")
 
-    def batch_download(self, urls: list, workers: int):
+    def show_doctor(self, checks: list):
+        marks = {"ok": "[green]✓[/green]", "warn": "[yellow]![/yellow]", "fail": "[red]✗[/red]"}
+        table = Table(title="GroveGrab doctor", show_header=False, box=None, padding=(0, 1))
+        table.add_column(width=1)
+        table.add_column(style="bold")
+        table.add_column()
+        for check in checks:
+            detail = escape(check.detail)
+            if check.fix:
+                detail += f"\n[dim]→ {escape(check.fix)}[/dim]"
+            table.add_row(marks.get(check.status, "?"), escape(check.name), detail)
+        self.console.print(table)
+
+        failed = sum(1 for c in checks if c.status == "fail")
+        if failed:
+            self.console.print(f"\n[red]{failed} problem(s) found.[/red] Fix them and run 'grovegrab doctor' again.")
+        else:
+            self.console.print("\n[green]Everything looks good.[/green]")
+
+    def batch_download(self, urls: list, workers: int) -> list:
         self.console.print(f"[cyan]Starting batch download of {len(urls)} URLs[/cyan]")
 
         with Progress(console=self.console) as progress:
             task = progress.add_task("[cyan]Downloading...", total=len(urls))
-            self.dm.batch_download(urls, workers, on_progress=lambda: progress.advance(task))
+            results = self.dm.batch_download(urls, workers, on_progress=lambda: progress.advance(task))
 
-        self.console.print("[green]OK: Batch download complete![/green]")
+        results = [t for t in results if t]
+        completed = [t for t in results if t.get("status") == TaskStatus.COMPLETED and not t.get("failed_tracks")]
+        if len(completed) == len(results):
+            self.console.print("[green]OK: Batch download complete![/green]")
+        else:
+            self.console.print(
+                f"[yellow]Batch finished: {len(completed)}/{len(results)} downloads fully succeeded[/yellow]"
+            )
+            self.show_tasks_table([t for t in results if t not in completed])
+        return results

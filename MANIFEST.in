@@ -1,4 +1,7 @@
 include README.md
 include LICENSE
-recursive-include grovegrab *.py
+include CHANGELOG.md
+include SECURITY.md
 include grovegrab/ascii-art.txt
+recursive-include tests *.py
+recursive-include scripts *.py

@@ -2,8 +2,9 @@
 
 A lightweight, fast command-line tool to download Spotify music (tracks, playlists, albums, artists) with your own free Spotify API credentials.
 
-[![Python](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![PyPI](https://img.shields.io/badge/pypi-v1.0.6-blue.svg)](https://pypi.org/project/GroveGrabCLI/)
+[![CI](https://github.com/GopikChenth/GroveGrab-CLI/actions/workflows/ci.yml/badge.svg)](https://github.com/GopikChenth/GroveGrab-CLI/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![PyPI](https://img.shields.io/badge/pypi-v1.0.7-blue.svg)](https://pypi.org/project/GroveGrabCLI/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ---
@@ -18,14 +19,14 @@ GroveGrab CLI downloads Spotify music using **SpotDL** (fetches audio from YouTu
 - ✅ Beautiful real-time progress tracking with individual song status
 - ✅ Cross-platform: Windows, macOS, Linux, Android (Termux)
 - ✅ Batch downloads from file lists
-- ✅ Task management: pause, resume, retry failed downloads
+- ✅ Task management: cancel, retry failed downloads, view logs
 
 ---
 
 ## 📦 Installation
 
 ### Prerequisites
-- **Python 3.8+** ([Download](https://www.python.org/downloads/))
+- **Python 3.11+** ([Download](https://www.python.org/downloads/))
 - **FFmpeg** (required for audio conversion)
 
 ### Install FFmpeg First
@@ -81,17 +82,21 @@ pip install GroveGrabCLI
 2. **Install dependencies:**
    ```bash
    pkg update && pkg upgrade
-   pkg install python ffmpeg
+   pkg install python ffmpeg rust binutils
    ```
+   `rust` and `binutils` are needed because some spotDL dependencies (such as
+   `pydantic-core`) are compiled during install on Android. The first install
+   can take a while.
 
 3. **Enable storage access:**
    ```bash
    termux-setup-storage
    ```
 
-4. **Install GroveGrab:**
+4. **Install GroveGrab and check the setup:**
    ```bash
    pip install GroveGrabCLI
+   grovegrab doctor
    ```
 
 5. **Configure paths** (when running `grovegrab auth`):
@@ -129,9 +134,6 @@ grovegrab dl "https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp"
 
 # Download a playlist
 grovegrab dl "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
-
-# Download with progress display
-grovegrab dl "spotify_url" --watch
 ```
 
 ---
@@ -143,9 +145,6 @@ grovegrab dl "spotify_url" --watch
 ```bash
 # Download track/playlist/album/artist
 grovegrab dl "spotify_url"
-
-# Watch real-time progress
-grovegrab dl "url" --watch
 
 # Custom output folder
 grovegrab dl "url" --output ~/Music/MyFolder
@@ -171,17 +170,44 @@ grovegrab batch urls.txt
 ### Task Management
 
 ```bash
-grovegrab list              # Show active downloads
+grovegrab list              # Show queued and running downloads
 grovegrab list --all        # Show all downloads
-grovegrab cancel <task-id>  # Cancel download
-grovegrab retry <task-id>   # Retry failed
+grovegrab cancel <task-id>  # Cancel a download (works from another terminal too)
+grovegrab retry <task-id>   # Retry a failed/cancelled download, or just its failed tracks
 grovegrab logs <task-id>    # View logs
+grovegrab logs <task-id> -f # Follow logs of a download running in another terminal
 ```
+
+Press **Ctrl+C** during a download to cancel it cleanly.
+
+Every download is a task that moves through these states:
+
+```
+queued ──► running ──► completed / failed / cancelled
+                 ▲                │
+                 └──── retry ─────┘
+```
+
+### Scripting and automation
+
+```bash
+# Credentials without the interactive wizard (environment wins over config.json)
+export GROVEGRAB_CLIENT_ID=...
+export GROVEGRAB_CLIENT_SECRET=...
+
+grovegrab dl "url" && echo "all tracks downloaded"
+grovegrab list --all --json   # Machine-readable task list
+grovegrab doctor --json       # Machine-readable setup check (exit code 1 if anything fails)
+```
+
+Exit codes for `dl`, `retry` and `batch`: `0` every download completed with no failed tracks,
+`1` a download failed or was cancelled, or some tracks failed, `130` interrupted with Ctrl+C.
 
 ### Configuration
 
 ```bash
 grovegrab auth              # Setup/reconfigure
+grovegrab doctor            # Check FFmpeg, spotDL, credentials, folder and network
 grovegrab config --show     # View settings
 grovegrab version           # Show version
 ```
@@ -264,6 +290,7 @@ grovegrab dl "url" --format flac --output ~/Music/Custom
 
 | Issue | Solution |
 |-------|----------|
+| **Not sure what's wrong** | Run `grovegrab doctor`: it checks everything and prints a fix for each problem |
 | **"No client_id" error** | Run `grovegrab auth` to configure Spotify credentials ([Get them here](https://developer.spotify.com/dashboard)) |
 | **FFmpeg not found** | Install FFmpeg: `choco install ffmpeg` (Win) / `brew install ffmpeg` (Mac) / `apt install ffmpeg` (Linux) |
 | **Download fails** | Check logs: `grovegrab logs <task-id>`, then retry: `grovegrab retry <task-id>` |
@@ -277,7 +304,9 @@ grovegrab dl "url" --format flac --output ~/Music/Custom
 ## 📄 License & Legal
 
 **License:** MIT License - Free for personal use  
-**Legal Notice:** This tool is for **personal use only**. Respect copyright laws and support artists through legitimate streaming services.
+**Legal Notice:** This tool is for **personal use only**. Respect copyright laws and support artists through legitimate streaming services. You are responsible for following Spotify's Developer Terms and YouTube's Terms of Service where you use it.
+
+**Security:** see [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 
 Uses [SpotDL](https://github.com/spotDL/spotify-downloader) (fetches audio from YouTube) with Spotify API for metadata.
 
@@ -298,6 +327,16 @@ Built with [SpotDL](https://github.com/spotDL/spotify-downloader) • [Typer](ht
 ---
 
 ## 📝 Changelog
+
+### v1.0.7 (2026-11-22)
+- ✅ Downloads work again: moved to spotdl 4.x (spotdl 3.x no longer starts on current Python setups)
+- ✅ Requires Python 3.11+ (needed by spotdl 4.6)
+- 🔒 Security: private config file, no token cache files, strict URL checks, safe folder names
+- ✅ Ctrl+C cancels cleanly; `cancel` works from another terminal; interrupted tasks no longer stay "running"
+- ✅ `retry` shows live progress and can re-download just the failed tracks
+- ✅ Meaningful exit codes, `list --json`, and `GROVEGRAB_CLIENT_ID`/`GROVEGRAB_CLIENT_SECRET` support
+- 🩺 New `grovegrab doctor` command checks your whole setup and tells you how to fix problems
+- ✅ Compact progress view for big playlists
 
 ### v1.0.6 (2025-11-29) - CRITICAL FIX
 - ✅ Fixed SpotDL command structure for 3.9.6+ compatibility

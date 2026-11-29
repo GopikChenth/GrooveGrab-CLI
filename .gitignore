@@ -57,6 +57,13 @@ logs/
 
 
 
-# Ignore all markdown files except README.md
+# Ignore all markdown files except the public docs
 *.md
 !README.md
+!CHANGELOG.md
+!SECURITY.md
+!RELEASE.md
+
+# Temporary files from atomic saves
+*.tmp
+.ruff_cache/
