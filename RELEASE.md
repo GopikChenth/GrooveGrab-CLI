@@ -9,7 +9,7 @@ and the build all pass.
 1. **PyPI trusted publisher** (no API token needed): on
    [pypi.org → GroveGrabCLI → Settings → Publishing](https://pypi.org/manage/project/GroveGrabCLI/settings/publishing/),
    add a GitHub publisher with:
-   - Owner: `GopikChenth`, Repository: `GroveGrab-CLI`
+   - Owner: `GopikChenth`, Repository: `GrooveGrab-CLI`
    - Workflow: `release.yml`
    - Environment: `pypi`
 2. **GitHub environment**: in the repository, Settings → Environments → New environment → `pypi`.

@@ -2,7 +2,7 @@
 
 A lightweight, fast command-line tool to download Spotify music (tracks, playlists, albums, artists) with your own free Spotify API credentials.
 
-[![CI](https://github.com/GopikChenth/GroveGrab-CLI/actions/workflows/ci.yml/badge.svg)](https://github.com/GopikChenth/GroveGrab-CLI/actions/workflows/ci.yml)
+[![CI](https://github.com/GopikChenth/GrooveGrab-CLI/actions/workflows/ci.yml/badge.svg)](https://github.com/GopikChenth/GrooveGrab-CLI/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![PyPI](https://img.shields.io/badge/pypi-v1.0.7-blue.svg)](https://pypi.org/project/GroveGrabCLI/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -297,7 +297,7 @@ grovegrab dl "url" --format flac --output ~/Music/Custom
 | **Invalid credentials** | Reconfigure: `grovegrab auth`, verify at [Spotify Dashboard](https://developer.spotify.com/dashboard) |
 | **Android storage issues** | Run `termux-setup-storage` and use `/storage/emulated/0/Music/GroveGrab` |
 
-**Need more help?** [Open an issue](https://github.com/GopikChenth/GroveGrab-CLI/issues)
+**Need more help?** [Open an issue](https://github.com/GopikChenth/GrooveGrab-CLI/issues)
 
 ---
 
@@ -320,8 +320,8 @@ Built with [SpotDL](https://github.com/spotDL/spotify-downloader) • [Typer](ht
 
 ## 📞 Support
 
-- 🐛 [Report Issues](https://github.com/GopikChenth/GroveGrab-CLI/issues)
-- ⭐ [Star on GitHub](https://github.com/GopikChenth/GroveGrab-CLI)
+- 🐛 [Report Issues](https://github.com/GopikChenth/GrooveGrab-CLI/issues)
+- ⭐ [Star on GitHub](https://github.com/GopikChenth/GrooveGrab-CLI)
 - 📦 [View on PyPI](https://pypi.org/project/GroveGrabCLI/)
 
 ---

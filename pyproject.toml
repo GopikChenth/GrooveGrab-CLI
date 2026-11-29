@@ -50,10 +50,10 @@ grovegrab = "grovegrab.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/GopikChenth"
-Repository = "https://github.com/GopikChenth/GroveGrab-CLI"
-Issues = "https://github.com/GopikChenth/GroveGrab-CLI/issues"
-Documentation = "https://github.com/GopikChenth/GroveGrab-CLI#-grovegrab-cli"
-Changelog = "https://github.com/GopikChenth/GroveGrab-CLI/blob/main/CHANGELOG.md"
+Repository = "https://github.com/GopikChenth/GrooveGrab-CLI"
+Issues = "https://github.com/GopikChenth/GrooveGrab-CLI/issues"
+Documentation = "https://github.com/GopikChenth/GrooveGrab-CLI#-grovegrab-cli"
+Changelog = "https://github.com/GopikChenth/GrooveGrab-CLI/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 packages = ["grovegrab"]
