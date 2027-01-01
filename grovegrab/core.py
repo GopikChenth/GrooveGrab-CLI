@@ -10,7 +10,7 @@ import uuid
 
 from ._process import pid_alive, terminate_pid
 from .config import ConfigManager
-from .downloader import SpotDLDownloader, validate_url
+from .downloader import SpotDLDownloader, SpotifyAccessError, validate_url
 from .states import InvalidTransition, TaskStatus, TrackStatus, task_status
 from .tasks import TaskManager
 
@@ -78,7 +78,9 @@ class DownloadManager:
 
         final_path = download_path or self.config.get("default_download_path")
         try:
-            self.tasks.create_task(task_id, url, final_path)
+            audio_format = audio_format or self.config.get("audio_format")
+            quality = quality or self.config.get("audio_quality")
+            self.tasks.create_task(task_id, url, final_path, audio_format, quality)
         except InvalidTransition as e:
             logger.warning(f"Not starting task {task_id}: {e}")
             return self.tasks.get(task_id)
@@ -116,6 +118,9 @@ class DownloadManager:
                         logger.warning(f"Ignoring unsafe folder name: {name!r}")
                 self.tasks.add_log(task_id, f"Detected name: {name}")
                 self.tasks.set_path(task_id, final_path)
+        except SpotifyAccessError as e:
+            self.tasks.mark_failed(task_id, str(e))
+            return
         except Exception as e:
             logger.warning(f"Could not resolve collection name: {e}")
 
@@ -223,14 +228,20 @@ class DownloadManager:
             executor.shutdown(wait=True, cancel_futures=True)
             raise
         executor.shutdown(wait=True)
-        return [self.tasks.get(task_id) for task_id in task_ids]
+        results = [self.tasks.get(task_id) for task_id in task_ids]
+        if any(task is None for task in results):
+            raise RuntimeError("A batch task disappeared during download")
+        return [task for task in results if task is not None]
 
     # ------------------------------------------------------ cancel and retry
 
     def cancel_task(self, task_id: str) -> bool:
         """Cancel a queued or running task, including one running in another
         terminal. Returns False when the task is not active."""
-        task = self.tasks.get(task_id)
+        with self.tasks.transaction(task_id) as task:
+            return self._cancel_current(task_id, task)
+
+    def _cancel_current(self, task_id: str, task: Optional[dict]) -> bool:
         if not task:
             return False
 
@@ -254,4 +265,6 @@ class DownloadManager:
         task = self.tasks.reset_for_retry(task_id)
         if not task:
             return None
-        return self.start_download_async(task_id, task["url"], task.get("download_path"))
+        return self.start_download_async(
+            task_id, task["url"], task.get("download_path"), task.get("audio_format"), task.get("quality")
+        )

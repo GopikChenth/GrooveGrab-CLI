@@ -63,6 +63,8 @@ logs/
 !CHANGELOG.md
 !SECURITY.md
 !RELEASE.md
+!CONTRIBUTING.md
+.mypy_cache/
 
 # Temporary files from atomic saves
 *.tmp

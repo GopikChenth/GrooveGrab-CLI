@@ -86,6 +86,13 @@ def sanitize_folder_name(name: str, max_length: int = 100) -> str:
     return name
 
 
+class SpotifyAccessError(RuntimeError):
+    """A known Spotify account restriction prevents this request."""
+
+
+PREMIUM_ERROR = "Spotify requires active Premium for the app owner."
+
+
 class SpotDLDownloader:
     def __init__(self, config_manager):
         self.config_manager = config_manager
@@ -138,7 +145,7 @@ class SpotDLDownloader:
         url_type = validation.get("type")
         spotify_id = validation.get("id")
 
-        if url_type == "track":
+        if url_type == "track" or not spotify_id:
             return None
 
         sp = self._get_spotify_client()
@@ -152,10 +159,12 @@ class SpotDLDownloader:
                 elif url_type == "artist":
                     name = sp.artist(spotify_id).get("name")
 
-                safe_name = sanitize_folder_name(name)
+                safe_name = sanitize_folder_name(name or "")
                 if safe_name:
                     return safe_name
             except Exception as e:
+                if "active premium subscription required" in str(e).lower():
+                    raise SpotifyAccessError(PREMIUM_ERROR) from e
                 logger.warning(f"Failed to fetch metadata for {url}: {e}")
 
         return f"{url_type}_{spotify_id[:8]}"
@@ -230,16 +239,22 @@ class SpotDLDownloader:
                 process_callback(process.pid)
 
             last_error = None
+            access_denied = False
+            confirmed = False
 
             def handle(raw: bytes):
-                nonlocal last_error
+                nonlocal last_error, access_denied, confirmed
                 line = raw.decode("utf-8", errors="replace").strip()
                 if not line:
                     return
+                if "active premium subscription required" in line.lower():
+                    access_denied = True
                 log_callback(line)
                 if self._ERROR_RE.match(line):
                     last_error = line
                 updates = self._parse_line(line)
+                if updates.get("track_update", {}).get("status") == "completed":
+                    confirmed = True
                 if updates:
                     progress_callback(task_id, updates)
 
@@ -248,6 +263,7 @@ class SpotDLDownloader:
             # progress stays live without a system call per byte. Lines end in
             # \n, \r\n or a bare \r (progress redraws).
             buffer = b""
+            assert process.stdout is not None
             while True:
                 chunk = process.stdout.read(self._READ_CHUNK)
                 if not chunk:
@@ -263,7 +279,11 @@ class SpotDLDownloader:
             if process_callback:
                 process_callback(None)
 
+            if access_denied:
+                return {"success": False, "error": PREMIUM_ERROR}
             if process.returncode == 0:
+                if not confirmed:
+                    return {"success": False, "error": last_error or "spotDL did not confirm any completed tracks."}
                 return {"success": True}
             error = f"spotdl exited with code {process.returncode}"
             if last_error:
@@ -310,7 +330,7 @@ class SpotDLDownloader:
     _FOUND_RE = re.compile(r"^Found (?P<count>\d+) songs? in ")
 
     def _parse_line(self, line: str) -> dict:
-        updates = {}
+        updates: dict = {}
 
         m_found = self._FOUND_RE.match(line)
         if m_found:

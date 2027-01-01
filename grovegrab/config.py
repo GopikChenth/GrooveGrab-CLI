@@ -30,7 +30,7 @@ def _restrict_permissions(path: Path, mode: int):
 
 
 class ConfigManager:
-    def __init__(self, config_dir: Path = None):
+    def __init__(self, config_dir: Path | None = None):
         self.config_dir = Path(config_dir) if config_dir else Path(platformdirs.user_config_dir("grovegrab"))
         self.config_file = self.config_dir / "config.json"
         try:

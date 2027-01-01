@@ -6,7 +6,7 @@ import time
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
-from rich.progress import BarColumn, Progress, TaskProgressColumn, TextColumn
+from rich.progress import BarColumn, Progress, TaskID, TaskProgressColumn, TextColumn
 from rich.prompt import Prompt
 from rich.table import Table
 
@@ -36,7 +36,7 @@ TASK_STATUS_LABELS = {
 
 def _is_finished(task: dict) -> bool:
     status = task_status(task.get("status"))
-    return bool(status) and status.is_terminal
+    return status is not None and status.is_terminal
 
 
 class UIManager:
@@ -129,7 +129,7 @@ class UIManager:
             console=self.console,
         ) as progress:
             main_task = progress.add_task("[cyan]Downloading...", total=100)
-            rows = {}  # title -> progress row, for tracks still in progress
+            rows: dict[str, TaskID] = {}  # title -> progress row, for tracks still in progress
             announced = None  # titles already printed as finished
 
             while True:
@@ -229,7 +229,8 @@ class UIManager:
 
         for task in tasks:
             status = task.get("status") or "unknown"
-            emoji = TASK_STATUS_LABELS.get(task_status(status), "?")
+            state = task_status(status)
+            emoji = TASK_STATUS_LABELS.get(state, "?") if state else "?"
             stats = f"{task.get('completed_tracks', 0)}/{task.get('total_tracks', 0)}"
             if task.get("failed_tracks", 0) > 0:
                 stats += f" ({task['failed_tracks']} failed)"

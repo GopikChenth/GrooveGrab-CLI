@@ -5,6 +5,14 @@ Add notes for the next release under "Unreleased"; `python scripts/release.py bu
 
 ## [Unreleased]
 
+### Added
+- Automated release checks, trusted publishing, dependency updates and pinned development constraints.
+- Optional JSON lifecycle events with `GROVEGRAB_LOG_JSON=1`, an opt-in live audio test and a parallel playlist benchmark.
+
+### Changed
+- Workers check saved task state before starting. Late writes from a cancelled download cannot replace a newer retry.
+- Retries preserve the original audio format and quality. Spotify Premium access errors now report a failure even when spotDL exits successfully.
+
 ### Fixed
 - **Windows: crash when output is redirected or piped** (`grovegrab doctor > report.txt`, CI logs, Git Bash): output is now always UTF-8, so `✓`/`✗`, the banner and non-English titles can't raise `UnicodeEncodeError`.
 - **Windows: a download's final status could be lost** when another program (`grovegrab logs -f`, antivirus, backup tools) had the task file open. Saves now retry briefly instead of failing.

@@ -42,11 +42,11 @@ on GitHub, and pip only installs them when asked (`pip install --pre GroveGrabCL
 
 | Step | Checks or produces |
 | --- | --- |
-| Check | Tag, `pyproject.toml`, `__init__.py` and `CHANGELOG.md` agree; commit is on `main`; tag and PyPI version don't exist yet |
+| Check | Tag, `pyproject.toml`, `__init__.py` and `CHANGELOG.md` agree; commit is on `main`; manual runs require an unused tag and all runs require an unpublished PyPI version |
 | CI | The full `ci.yml`: lint, tests on every OS and Python version, dependency audit, build checks |
-| Build and sign | Wheel and sdist, `twine check --strict`, clean-install test, SHA-256 checksums, signed build provenance |
+| Build and sign | Wheel and sdist, `twine check --strict`, clean-install test, signed build provenance |
 | Publish to PyPI | Trusted publishing; PyPI stores its own signed attestations |
-| GitHub Release | Notes from the changelog, the wheel, sdist and `SHA256SUMS.txt` attached |
+| GitHub Release | Notes from the changelog, the wheel, sdist and generated `SHA256SUMS.txt` attached |
 
 ## If something fails
 

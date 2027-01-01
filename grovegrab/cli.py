@@ -3,6 +3,7 @@ GroveGrab CLI - Main Command Line Interface
 """
 import errno
 import json
+import logging
 import os
 from pathlib import Path
 import sys
@@ -143,6 +144,7 @@ def resolve_target_task(task_id: str) -> dict:
         for t in matches:
             console.print(f"  - {t['id'][:8]}")
         raise typer.Exit(1)
+    assert target is not None
     return target
 
 
@@ -393,6 +395,12 @@ def _discard_stdout():
 
 def main():
     _ensure_utf8_output()
+    if os.getenv("GROVEGRAB_LOG_JSON") == "1":
+        lifecycle = logging.getLogger("grovegrab.lifecycle")
+        lifecycle.setLevel(logging.INFO)
+        lifecycle.propagate = False
+        if not lifecycle.handlers:
+            lifecycle.addHandler(logging.StreamHandler())
     try:
         try:
             app()

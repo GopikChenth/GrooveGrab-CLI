@@ -2,6 +2,10 @@ include README.md
 include LICENSE
 include CHANGELOG.md
 include SECURITY.md
+include CONTRIBUTING.md
+include RELEASE.md
+include constraints.txt
+include requirements.txt
 include grovegrab/ascii-art.txt
 recursive-include tests *.py
 recursive-include scripts *.py

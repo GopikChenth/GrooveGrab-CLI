@@ -200,6 +200,10 @@ grovegrab list --all --json   # Machine-readable task list
 grovegrab doctor --json       # Machine-readable setup check (exit code 1 if anything fails)
 ```
 
+Set `GROVEGRAB_LOG_JSON=1` to emit a JSON event on stderr for each saved task status change. Events include the task ID, attempt ID, timestamp, status and failed track count. Standard command output stays unchanged.
+
+Retries reuse the original format and bitrate, even if you changed your defaults. Older tasks without saved settings use the current defaults.
+
 Exit codes for `dl`, `retry` and `batch`: `0` every download completed with no failed tracks,
 `1` a download failed or was cancelled, or some tracks failed, `130` interrupted with Ctrl+C.
 
@@ -293,6 +297,7 @@ grovegrab dl "url" --format flac --output ~/Music/Custom
 | **Not sure what's wrong** | Run `grovegrab doctor`: it checks everything and prints a fix for each problem |
 | **"No client_id" error** | Run `grovegrab auth` to configure Spotify credentials ([Get them here](https://developer.spotify.com/dashboard)) |
 | **FFmpeg not found** | Install FFmpeg: `choco install ffmpeg` (Win) / `brew install ffmpeg` (Mac) / `apt install ffmpeg` (Linux) |
+| **Spotify returns 403 and requests Premium** | Check the subscription of the Spotify app owner. A successful login alone does not confirm playlist access. |
 | **Download fails** | Check logs: `grovegrab logs <task-id>`, then retry: `grovegrab retry <task-id>` |
 | **Invalid credentials** | Reconfigure: `grovegrab auth`, verify at [Spotify Dashboard](https://developer.spotify.com/dashboard) |
 | **Android storage issues** | Run `termux-setup-storage` and use `/storage/emulated/0/Music/GroveGrab` |

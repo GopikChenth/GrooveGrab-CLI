@@ -28,6 +28,7 @@ classifiers = [
 ]
 
 dependencies = [
+    "filelock>=3.16",
     "typer>=0.12.0",
     "rich>=13.0.0",
     "spotdl>=4.6.0,<5.0.0",
@@ -37,6 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "mypy>=1.14",
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "ruff>=0.6",
@@ -70,7 +72,13 @@ select = ["E", "F", "W", "B"]
 # typer declares options as call defaults by design.
 ignore = ["B008"]
 
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+files = ["grovegrab"]
+
 [tool.pytest.ini_options]
+markers = ["live: requires Spotify credentials and an explicitly supplied test track"]
 testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning"]
 
