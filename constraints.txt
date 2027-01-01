@@ -51,7 +51,7 @@ coverage==7.18.1
     # via pytest-cov
 cryptography==51.0.1 ; platform_machine != 'ppc64le' and platform_machine != 's390x' and sys_platform == 'linux'
     # via secretstorage
-curl-cffi==0.15.0
+curl-cffi==0.18.0
     # via
     #   soundcloud-v2
     #   spotapi
@@ -199,11 +199,11 @@ python-dateutil==4.0.0
     # via soundcloud-v2
 python-multipart==0.0.37
     # via spotdl
-python-slugify==8.0.4
+python-slugify==10.0.1
     # via spotdl
 pywin32-ctypes==0.2.3 ; platform_machine != 'ppc64le' and platform_machine != 's390x' and sys_platform == 'win32'
     # via keyring
-rapidfuzz==3.14.7
+rapidfuzz==4.0.1
     # via
     #   spotdl
     #   syncedlyrics
@@ -229,7 +229,7 @@ requests-toolbelt==1.0.0
     # via twine
 rfc3986==2.0.0
     # via twine
-rich==13.9.4
+rich==15.0.0
     # via
     #   grovegrabcli (pyproject.toml)
     #   curl-cffi
@@ -249,7 +249,7 @@ soundcloud-v2==1.7.0
     # via spotdl
 soupsieve==4.1.6
     # via beautifulsoup4
-spotapi==1.2.8
+spotapi==2.1.3
     # via spotipyfree
 spotdl==4.6.0
     # via grovegrabcli (pyproject.toml)
@@ -269,7 +269,7 @@ tomli==2.5.0
     # via pip-audit
 tomli-w==1.2.0
     # via pip-audit
-twine==6.2.0
+twine==7.0.0
     # via grovegrabcli (pyproject.toml)
 typer==0.35.0
     # via grovegrabcli (pyproject.toml)
@@ -303,11 +303,11 @@ urllib3==2.8.1
     #   spotipy
     #   twine
     #   yt-dlp
-uvicorn==0.23.2
+uvicorn==0.58.0
     # via spotdl
 validators==0.36.0
     # via spotapi
-websockets==14.2
+websockets==17.4
     # via
     #   spotdl
     #   yt-dlp
